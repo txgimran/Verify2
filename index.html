@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Device Verify</title>
+  <style>
+    html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{background:#000;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#fff}
+    .container{text-align:center;width:90%;max-width:400px}
+    .loader{display:flex;flex-direction:column;gap:10px;margin-bottom:20px;margin-top:50px}
+    .bar{height:8px;width:100%;background:rgba(255,255,255,0.1);border-radius:10px;overflow:hidden}
+    .progress{height:100%;width:0%;background:#00aaff;border-radius:10px;transition:width 0.3s ease}
+    .message{font-size:20px;margin-top:40px;font-weight:600}
+    .btn{margin-top:30px;background:#fff;color:#000;font-weight:600;border:none;padding:10px 20px;border-radius:10px;cursor:pointer}
+    .footer{margin-top:50px;font-size:14px;color:#ccc}
+    .footer a{color:#00aaff;text-decoration:none;font-weight:600}
+    
+    /* Result Box Styles */
+    .result-box {
+      display: none;
+      background: #111;
+      border-radius: 15px;
+      padding: 30px;
+      margin-top: 20px;
+      border: 2px solid;
+      box-shadow: 0 0 20px rgba(0,0,0,0.5);
+      text-align: center;
+      max-width: 300px;
+    }
+    .result-box.success {
+      border-color: #00ff88;
+      box-shadow: 0 0 20px rgba(0, 255, 136, 0.3);
+    }
+    .result-box.same {
+      border-color: #ff4444;
+      box-shadow: 0 0 20px rgba(255, 68, 68, 0.3);
+    }
+    .result-box.vpn {
+      border-color: #00aaff;
+      box-shadow: 0 0 20px rgba(0, 170, 255, 0.3);
+    }
+    .result-icon {
+      font-size: 50px;
+      margin-bottom: 15px;
+    }
+    .result-title {
+      font-size: 24px;
+      font-weight: bold;
+      margin-bottom: 10px;
+    }
+    .result-message {
+      font-size: 16px;
+      color: #ccc;
+      margin-bottom: 20px;
+    }
+    
+    /* Offline Warning */
+    .offline-warning {
+      display: none;
+      background: rgba(255, 68, 68, 0.1);
+      border: 1px solid #ff4444;
+      border-radius: 8px;
+      padding: 10px;
+      margin: 15px 0;
+      font-size: 14px;
+      color: #ff4444;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="loader" class="loader"></div>
+    <div id="offlineWarning" class="offline-warning">
+      ⚠️ You appear to be offline. Limited functionality available.
+    </div>
+    <div id="message" class="message">Verifying your device...</div>
+    
+    <!-- Result Boxes -->
+    <div id="successBox" class="result-box success" style="display:none">
+      <div class="result-icon">✅</div>
+      <div class="result-title">Verified Success</div>
+      <div class="result-message">Your device has been successfully verified</div>
+      <button class="btn" onclick="closeWindow()">Continue to Bot</button>
+    </div>
+    
+    <div id="sameBox" class="result-box same" style="display:none">
+      <div class="result-icon">❌</div>
+      <div class="result-title">Same Device</div>
+      <div class="result-message">This device is already verified in our system</div>
+      <button class="btn" onclick="closeWindow()">Continue to Bot</button>
+    </div>
+    
+    <div id="vpnBox" class="result-box vpn" style="display:none">
+      <div class="result-icon">🚫</div>
+      <div class="result-title">VPN Not Allowed</div>
+      <div class="result-message">Please disable your VPN and try again</div>
+      <button class="btn" onclick="closeWindow()">Back</button>
+    </div>
+  </div>
+  <div class="footer">Developer by <a href="https://t.me/txgimran" target="_blank">#txg</a></div>
+  
+  <script>
+    const loader = document.getElementById('loader');
+    const message = document.getElementById('message');
+    const successBox = document.getElementById('successBox');
+    const sameBox = document.getElementById('sameBox');
+    const vpnBox = document.getElementById('vpnBox');
+    const offlineWarning = document.getElementById('offlineWarning');
+
+    // URL Parameters
+    const urlParams = new URLSearchParams(window.location.search);
+    const webhookUrl = decodeURIComponent(urlParams.get("webhookUrl") || "");
+    const botId = urlParams.get("botId") || "";
+    const userId = urlParams.get("userId") || "";
+    const referrer = urlParams.get("referrer") || "";
+
+    // Device verification tracking - BOT SPECIFIC
+    const VERIFIED_DEVICES_KEY = `classicVerified_${botId}`;
+    
+    // Verification state
+    let isOffline = false;
+    let verificationComplete = false;
+
+    // Create 7 bars
+    for(let i=0;i<7;i++){
+      const bar=document.createElement('div');
+      bar.className='bar';
+      const prog=document.createElement('div');
+      prog.className='progress';
+      bar.appendChild(prog);
+      loader.appendChild(bar);
+    }
+
+    // Animate bars
+    const bars=document.querySelectorAll('.progress');
+    let interval=setInterval(()=>{
+      bars.forEach(b=>{
+        const w=Math.floor(Math.random()*100);
+        b.style.width=w+'%';
+      });
+    },200);
+
+    // Check online status
+    function checkOnlineStatus() {
+      if (!navigator.onLine) {
+        isOffline = true;
+        offlineWarning.style.display = 'block';
+        return true;
+      }
+      return false;
+    }
+
+    // Device fingerprinting
+    function createDeviceFingerprint() {
+      const factors = [
+        navigator.userAgent,
+        navigator.hardwareConcurrency,
+        screen.width,
+        screen.height,
+        screen.colorDepth,
+        navigator.language,
+        new Date().getTimezoneOffset(),
+        navigator.platform,
+        navigator.deviceMemory || 'unknown',
+        navigator.maxTouchPoints || 'unknown'
+      ].join('|');
+      
+      let hash = 0;
+      for (let i = 0; i < factors.length; i++) {
+        const char = factors.charCodeAt(i);
+        hash = ((hash << 5) - hash) + char;
+        hash = hash & hash;
+      }
+      
+      return Math.abs(hash).toString(36).slice(0, 10).toUpperCase();
+    }
+
+    // VPN detection
+    function checkForVPN() {
+      return new Promise(resolve => {
+        try {
+          const pc = new RTCPeerConnection({ iceServers: [] });
+          let vpnDetected = false;
+          let candidateCount = 0;
+          
+          pc.onicecandidate = (ice) => {
+            if (!ice || !ice.candidate) {
+              resolve(vpnDetected);
+              return;
+            }
+            
+            candidateCount++;
+            const candidate = ice.candidate.candidate;
+            
+            if (candidate.includes('relay') || candidate.includes('srflx') || 
+                candidate.includes('turn') || candidate.includes('.proxy')) {
+              vpnDetected = true;
+            }
+            
+            if (vpnDetected || candidateCount > 2) {
+              resolve(vpnDetected);
+            }
+          };
+          
+          pc.createDataChannel('');
+          pc.createOffer()
+            .then(offer => pc.setLocalDescription(offer))
+            .catch(() => resolve(false));
+            
+          setTimeout(() => resolve(false), 1000);
+        } catch (error) {
+          resolve(false);
+        }
+      });
+    }
+
+    // Get verified devices from localStorage
+    function getVerifiedDevices() {
+      try {
+        const stored = localStorage.getItem(VERIFIED_DEVICES_KEY);
+        return stored ? JSON.parse(stored) : [];
+      } catch (error) {
+        return [];
+      }
+    }
+
+    // Mark device as verified
+    function markDeviceAsVerified(deviceHash) {
+      try {
+        const verifiedDevices = getVerifiedDevices();
+        if (!verifiedDevices.includes(deviceHash)) {
+          verifiedDevices.push(deviceHash);
+          localStorage.setItem(VERIFIED_DEVICES_KEY, JSON.stringify(verifiedDevices));
+        }
+      } catch (error) {
+        console.error('Error saving verified device:', error);
+      }
+    }
+
+    // Send webhook to bot
+    function sendWebhook(results, status) {
+      if (!webhookUrl || isOffline) return;
+      
+      const payload = {
+        botId: botId,
+        status: status,
+        results: results,
+        timestamp: new Date().toISOString(),
+        userAgent: navigator.userAgent,
+        screenResolution: `${screen.width}x${screen.height}`,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        user_id: userId,
+        referrer: referrer
+      };
+      
+      fetch(webhookUrl, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      }).then(response => {
+        console.log('Webhook sent successfully');
+      }).catch(error => {
+        console.error('Webhook error:', error);
+        // Try to send again after delay
+        setTimeout(() => {
+          fetch(webhookUrl, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+          }).catch(e => console.error('Webhook retry failed:', e));
+        }, 1000);
+      });
+    }
+
+    // Close window function
+    function closeWindow() {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.close();
+      }
+    }
+
+    // Listen for online/offline events
+    window.addEventListener('online', () => {
+      isOffline = false;
+      offlineWarning.style.display = 'none';
+      console.log('Connection restored');
+    });
+
+    window.addEventListener('offline', () => {
+      isOffline = true;
+      offlineWarning.style.display = 'block';
+      console.log('Connection lost');
+    });
+
+    // After 3 seconds, show result
+    setTimeout(async () => {
+      clearInterval(interval);
+      bars.forEach(b => b.style.width = '100%');
+      
+      // Check if user went offline
+      checkOnlineStatus();
+      
+      let deviceHash, vpnDetected, alreadyVerified;
+      
+      try {
+        // Run all security checks in background
+        deviceHash = createDeviceFingerprint();
+        
+        if (!isOffline) {
+          vpnDetected = await checkForVPN();
+          const verifiedDevices = getVerifiedDevices();
+          alreadyVerified = verifiedDevices.includes(deviceHash);
+        } else {
+          // If offline, show same device without checking
+          vpnDetected = false;
+          alreadyVerified = true;
+        }
+      } catch (error) {
+        console.error('Verification error:', error);
+        // If any error occurs, treat as same device
+        deviceHash = createDeviceFingerprint();
+        vpnDetected = false;
+        alreadyVerified = true;
+      }
+      
+      // Prepare results for bot with all required fields
+      const results = {
+        user_hash: deviceHash,
+        captcha: "true", // Always true for verified success
+        vpn: vpnDetected ? "true" : "false",
+        timestamp: new Date().toISOString(),
+        user_id: userId,
+        referrer: referrer,
+        bot_id: botId,
+        safety: "high", // Safety level
+        data_type: "full_verification" // Data type
+      };
+      
+      // Hide loader and show appropriate result box
+      loader.style.display = 'none';
+      message.style.display = 'none';
+
+      if (vpnDetected) {
+        // VPN detected - show blue box
+        vpnBox.style.display = 'block';
+        // Update results for VPN case
+        results.captcha = "false";
+        results.safety = "low";
+        results.data_type = "vpn_blocked";
+        sendWebhook(results, "vpn_blocked");
+      } else if (alreadyVerified) {
+        // Same device - show red box
+        sameBox.style.display = 'block';
+        // Update results for same device case
+        results.captcha = "false";
+        results.safety = "medium";
+        results.data_type = "already_verified";
+        sendWebhook(results, "already_verified");
+      } else {
+        // Verified successfully - show green box
+        successBox.style.display = 'block';
+        // Update results for success case
+        results.captcha = "true";
+        results.safety = "high";
+        results.data_type = "verified";
+        if (!isOffline) {
+          markDeviceAsVerified(deviceHash);
+        }
+        sendWebhook(results, "verified");
+      }
+      
+      verificationComplete = true;
+    }, 3000);
+  </script>
+</body>
+</html>
